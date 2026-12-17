@@ -21,14 +21,17 @@
     "format": "prettier --plugin-search-dir . --write . && prettier-package-json --write && eslint --fix .",
     "prepare": "husky install",
     "test": "vitest run",
+    "test:types": "tsc -p src/tests/types/tsconfig.zod3.json && tsc -p src/tests/types/tsconfig.zod4.json",
     "test:watch": "vitest",
+    "test:zod3": "vitest run --project zod3",
+    "test:zod4": "vitest run --project zod4",
     "watch": "concurrently \"pnpm watch:lib\" \"pnpm watch:browser\"",
     "watch:browser": "pnpm build:browser --watch",
     "watch:lib": "pnpm build:lib --watch"
   },
   "peerDependencies": {
     "lodash": "4.x",
-    "zod": "3.x"
+    "zod": "3.x || 4.x"
   },
   "devDependencies": {
     "@types/jsdom": "^21.1.4",
@@ -49,9 +52,10 @@
     "prettier-package-json": "^2.8.0",
     "semantic-release": "^22.0.8",
     "serve": "^14.2.1",
-    "typescript": "^5.2.2",
+    "typescript": "^5.9.3",
     "vitest": "^1.6.0",
-    "zod": "^3.22.4"
+    "zod": "^3.22.4",
+    "zod-v4": "npm:zod@^4.6.7"
   },
   "keywords": [],
   "lint-staged": {

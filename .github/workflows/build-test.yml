@@ -7,9 +7,11 @@ jobs:
       - uses: actions/checkout@v3
       - uses: actions/setup-node@v3
         with:
-          node-version: 18
+          node-version: 24
           registry-url: https://registry.npmjs.org/
       - uses: pnpm/action-setup@v4
       - run: pnpm install
       - run: pnpm build
-      - run: pnpm test
+      - run: pnpm test:zod3
+      - run: pnpm test:zod4
+      - run: pnpm test:types

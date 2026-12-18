@@ -1,11 +1,13 @@
-import { z } from 'zod';
+import type { z } from 'zod';
 import {
+  SafeParseResult,
   findDiscriminatorPaths,
   formDataToObject,
   groupIssuesByName,
   objectToFormData,
   unsetLeafNodes
 } from './utils.js';
+import { isMissingValueIssue } from './zod-compat.js';
 
 export const DATA_VALIDATION_ERROR_ATTRIBUTE_NAME = 'data-validation-error';
 export const DATA_VALIDATION_ERROR_MESSAGE_ATTRIBUTE_NAME = 'data-validation-error-message';
@@ -78,7 +80,11 @@ export function setDataToForm(form: HTMLFormElement, data: any) {
   setFormDataToForm(form, formData);
 }
 
-export function validateFormData<TSchema extends z.Schema>(formData: FormData, schema: TSchema) {
+export function validateFormData<TSchema extends z.Schema>(
+  formData: FormData,
+  schema: TSchema
+  // `any` as in earlier releases, where zod 3 inferred `z.SafeParseReturnType<any, any>` here.
+): SafeParseResult<any> {
   return schema.safeParse(formDataToObject(formData, schema));
 }
 
@@ -116,11 +122,12 @@ export function setValidationErrorsToForm(form: HTMLFormElement, error: z.ZodErr
 
 export function setRequiresToForm<TSchema extends z.Schema>(form: HTMLFormElement, schema: TSchema) {
   const ignoreList = findDiscriminatorPaths(schema);
-  const result = schema.safeParse(unsetLeafNodes(formDataToObject(new FormData(form), schema), ignoreList));
+  const input = unsetLeafNodes(formDataToObject(new FormData(form), schema), ignoreList);
+  const result = schema.safeParse(input);
 
   if (!result.success) {
     result.error.issues.forEach(issue => {
-      if (issue.code === 'invalid_type' && issue.received === 'undefined') {
+      if (isMissingValueIssue(schema, issue, input)) {
         const inputElement = form.querySelector(`[name="${issue.path.join('.')}"]`);
         if (inputElement && inputElement.getAttribute('type') !== 'radio') {
           inputElement.setAttribute(DATA_VALIDATION_REQUIRED_ATTRIBUTE_NAME, 'true');

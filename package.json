@@ -6,7 +6,7 @@
   "author": "Sahin Vardar",
   "repository": {
     "type": "git",
-    "url": "git@github.com:vardario/zod-form-validation.git"
+    "url": "git+https://github.com/vardario/zod-form-validation.git"
   },
   "type": "module",
   "main": "lib/index.js",
@@ -50,7 +50,7 @@
     "lodash": "^4.17.21",
     "prettier": "^3.1.0",
     "prettier-package-json": "^2.8.0",
-    "semantic-release": "^22.0.8",
+    "semantic-release": "^25.0.9",
     "serve": "^14.2.1",
     "typescript": "^5.9.3",
     "vitest": "^1.6.0",

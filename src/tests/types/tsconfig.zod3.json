@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "es2020",
+    "lib": ["DOM", "DOM.Iterable", "ES2020"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": false,
+    "types": [],
+    "baseUrl": ".",
+    "paths": {
+      "zod": ["../../../node_modules/zod/lib/index.d.ts"],
+      "@vardario/zod-form-validation": ["../../../lib/index.d.ts"]
+    }
+  },
+  "files": ["consumer.ts"]
+}

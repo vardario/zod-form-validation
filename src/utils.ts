@@ -1,6 +1,15 @@
-import { ZodDefaultDef, ZodEffectsDef, ZodFirstPartyTypeKind, ZodOptionalDef, z } from 'zod';
+import type { z } from 'zod';
 
 import { DATA_VALIDATION_ERROR_MESSAGE_ATTRIBUTE_NAME } from './form-validation.js';
+import {
+  arrayElementOf,
+  discriminatedOptionOf,
+  discriminatorOf,
+  innerTypeOf,
+  kindOf,
+  objectShapeOf,
+  unwrapOnce
+} from './zod-compat.js';
 
 export function setNested(obj: Record<string, any>, [first, ...rest]: string[], val: any) {
   if (rest.length === 0) {
@@ -17,28 +26,29 @@ export function setNested(obj: Record<string, any>, [first, ...rest]: string[], 
 
 export function fullyUnwrap<TSchema extends z.ZodSchema>(schema: TSchema) {
   let result = schema as Record<string, any>;
-  const type = zodTypeOf(schema);
+  const type = kindOf(schema);
 
-  if (type === ZodFirstPartyTypeKind.ZodEffects) {
-    return fullyUnwrap((schema._def as ZodEffectsDef).schema);
+  if (type === 'ZodEffects') {
+    return fullyUnwrap(innerTypeOf(schema));
   }
 
-  if (type === ZodFirstPartyTypeKind.ZodOptional) {
-    result = fullyUnwrap((schema._def as ZodOptionalDef).innerType);
+  if (type === 'ZodOptional') {
+    result = fullyUnwrap(innerTypeOf(schema));
   }
 
-  if (type === ZodFirstPartyTypeKind.ZodDefault) {
-    result = fullyUnwrap((schema._def as ZodDefaultDef).innerType);
+  if (type === 'ZodDefault' || type === 'ZodPrefault') {
+    result = fullyUnwrap(innerTypeOf(schema));
   }
 
-  while (result['unwrap'] !== undefined && typeof result['unwrap'] === 'function') {
-    result = result['unwrap']();
+  for (let next = unwrapOnce(result); next !== undefined; next = unwrapOnce(result)) {
+    result = next;
   }
   return result as TSchema;
 }
 
+/** The kind of a schema with zod 3's type names (`ZodString`, …), for zod 3 and zod 4 schemas. */
 export function zodTypeOf<TSchema extends z.ZodSchema>(schema: TSchema) {
-  return (schema._def as Record<string, any>)['typeName'] as z.ZodFirstPartyTypeKind;
+  return kindOf(schema) as z.ZodFirstPartyTypeKind;
 }
 
 export function flattenObject(object: any, prefix = '') {
@@ -57,6 +67,12 @@ export function flattenObject(object: any, prefix = '') {
 
 export type ObjectType = FormDataEntryValue[] | { [key: string]: ObjectType };
 
+/**
+ * The result of `schema.safeParse()`, the same with zod 3 and zod 4 (zod 3's `z.SafeParseReturnType<any, T>`;
+ * zod 4 no longer exports that type).
+ */
+export type SafeParseResult<T> = { data: T; success: true } | { error: z.ZodError<any>; success: false };
+
 const preprocessValues = (schema: z.ZodTypeAny, data: any): any => {
   schema = fullyUnwrap(schema);
   const type = zodTypeOf(fullyUnwrap(schema));
@@ -65,57 +81,56 @@ const preprocessValues = (schema: z.ZodTypeAny, data: any): any => {
     return undefined;
   }
 
-  if (type === z.ZodFirstPartyTypeKind.ZodNumber) {
+  if (type === 'ZodNumber') {
     return typeof data === 'string' && !isNaN(Number(data)) ? Number(data) : data;
   }
 
-  if (type === z.ZodFirstPartyTypeKind.ZodBoolean) {
+  if (type === 'ZodBoolean') {
     return data === 'true' || data === 'on';
   }
 
-  if (type === z.ZodFirstPartyTypeKind.ZodBigInt) {
+  if (type === 'ZodBigInt') {
     return typeof data === 'string' && !isNaN(Number(data)) ? BigInt(data) : data;
   }
 
-  if (type === z.ZodFirstPartyTypeKind.ZodEnum) {
+  if (type === 'ZodEnum') {
     return data; // Enums are handled by Zod
   }
 
-  if (type === z.ZodFirstPartyTypeKind.ZodDate) {
+  if (type === 'ZodDate') {
     return new Date(data);
   }
 
-  if (type === z.ZodFirstPartyTypeKind.ZodString) {
+  if (type === 'ZodString') {
     return data === '' ? undefined : data;
   }
 
-  if (type === z.ZodFirstPartyTypeKind.ZodArray) {
-    const arraySchema = schema as z.ZodArray<any>;
+  if (type === 'ZodArray') {
+    const element = arrayElementOf(schema);
     if (Array.isArray(data)) {
-      return data.map(item => preprocessValues(arraySchema.element, item));
+      return data.map(item => preprocessValues(element, item));
     }
 
-    const value = preprocessValues(arraySchema.element, data);
+    const value = preprocessValues(element, data);
     return value === undefined ? [] : [value];
   }
 
-  if (type === z.ZodFirstPartyTypeKind.ZodObject) {
-    const zodObjectSchema = schema as z.ZodObject<any>;
+  if (type === 'ZodObject') {
     if (typeof data !== 'object' || data === null) return data;
     return Object.fromEntries(
-      Object.entries(zodObjectSchema.shape).map(([key, valueSchema]) => [
+      Object.entries(objectShapeOf(schema)).map(([key, valueSchema]) => [
         key,
         preprocessValues(valueSchema as any, data[key])
       ])
     );
   }
 
-  if (type === z.ZodFirstPartyTypeKind.ZodDiscriminatedUnion) {
-    const zodDiscriminatedUnionSchema = schema as z.ZodDiscriminatedUnion<any, any>;
-    if (typeof data !== 'object' || !data || !data[zodDiscriminatedUnionSchema.discriminator]) return data;
+  if (type === 'ZodDiscriminatedUnion') {
+    const discriminator = discriminatorOf(schema);
+    if (typeof data !== 'object' || !data || !data[discriminator]) return data;
 
     // Determine correct schema branch
-    const selectedSchema = zodDiscriminatedUnionSchema.optionsMap.get(data[zodDiscriminatedUnionSchema.discriminator]);
+    const selectedSchema = discriminatedOptionOf(schema, data[discriminator]);
     if (!selectedSchema) return data;
 
     // Recursively process the selected branch
@@ -204,7 +219,7 @@ export function observerValidationErrors(input: HTMLElement, cb: (errors: string
 export function parseFormData<TSchema extends z.ZodSchema>(
   formData: FormData,
   schema: TSchema
-): z.SafeParseReturnType<any, z.infer<TSchema>> {
+): SafeParseResult<z.infer<TSchema>> {
   return schema.safeParse(formDataToObject(formData, schema, true));
 }
 
@@ -263,25 +278,22 @@ export const findDiscriminatorPaths = (schema: z.ZodTypeAny, path: string = ''):
 
   const paths: string[] = [];
 
-  if (type === z.ZodFirstPartyTypeKind.ZodObject) {
-    const zodObjectSchema = schema as z.ZodObject<any>;
-    for (const key in zodObjectSchema.shape) {
-      const subPaths = findDiscriminatorPaths(zodObjectSchema.shape[key], path ? `${path}.${key}` : key);
+  if (type === 'ZodObject') {
+    const shape = objectShapeOf(schema);
+    for (const key in shape) {
+      const subPaths = findDiscriminatorPaths(shape[key], path ? `${path}.${key}` : key);
       paths.push(...subPaths);
     }
   }
 
-  if (type === z.ZodFirstPartyTypeKind.ZodArray) {
-    const arraySchema = schema as z.ZodArray<any>;
-    const subPaths = findDiscriminatorPaths(arraySchema.element, path ? `${path}[]` : '[]');
+  if (type === 'ZodArray') {
+    const subPaths = findDiscriminatorPaths(arrayElementOf(schema), path ? `${path}[]` : '[]');
     paths.push(...subPaths);
   }
 
-  if (type === z.ZodFirstPartyTypeKind.ZodDiscriminatedUnion) {
-    const zodDiscriminatedUnionSchema = schema as z.ZodDiscriminatedUnion<any, any>;
-    paths.push(
-      path ? `${path}.${zodDiscriminatedUnionSchema.discriminator}` : zodDiscriminatedUnionSchema.discriminator
-    );
+  if (type === 'ZodDiscriminatedUnion') {
+    const discriminator = discriminatorOf(schema);
+    paths.push(path ? `${path}.${discriminator}` : discriminator);
   }
 
   return paths;

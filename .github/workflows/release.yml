@@ -1,29 +1,39 @@
 name: release
 on:
+  # A push to `release` publishes.
   push:
     branches: [release]
+  # Started by hand on any branch: a rehearsal. It builds, tests and runs semantic-release with `--dry-run`, which checks
+  # the trusted connection to npm and prints the next version and its notes, and publishes nothing.
+  workflow_dispatch:
 jobs:
   publish:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      id-token: write
-      pull-requests: write
+      contents: write # the tag and the GitHub release
+      issues: write # the comment on released issues
+      pull-requests: write # the comment on released pull requests
+      id-token: write # npm trusted publishing (no npm token) and provenance
     steps:
-      - uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: actions/checkout@v3
+        with:
+          fetch-depth: 0
+      # semantic-release 25 needs Node 22.14 or newer; it brings its own npm (11.5.1 or newer for trusted publishing).
       - uses: actions/setup-node@v3
         with:
-          node-version: 18
-          registry-url: https://registry.npmjs.org/
+          node-version: 24
       - uses: pnpm/action-setup@v4
       - run: pnpm install
       - run: pnpm build
       - run: pnpm test
-      - run: pnpm semantic-release
+      - name: semantic-release
         env:
           GITHUB_TOKEN: ${{ github.TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            pnpm semantic-release --dry-run --branches "$REF_NAME"
+          else
+            pnpm semantic-release
+          fi
